@@ -1,0 +1,37 @@
+name: Portfolio · Release to k3s
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rag/**'
+      - 'web/**'
+      - requirements.txt
+      - .github/workflows/ci.yml
+      - .github/workflows/k3s-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Queue the tested revision for delivery
+        env:
+          GH_TOKEN: ${{ secrets.PORTFOLIO_DEPLOY_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Configure PORTFOLIO_DEPLOY_TOKEN to authorize the private delivery workflow."
+            exit 1
+          fi
+          gh workflow run release.yml --repo Netreck/portfolio-deploy --ref main --field "source_sha=$GITHUB_SHA"
