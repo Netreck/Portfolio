@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: portfolio-rag
   annotations:
-    platform.netreck.io/source-revision: "475447b5644ad2950668322dc64959ee16cd7189"
+    platform.netreck.io/source-revision: "4859249db82fbf7d6b083daff37a69ea7cd9de3c"
 spec:
   replicas: 1
   revisionHistoryLimit: 2
@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: index
-          image: portfolio/rag@sha256:9672fff042a779aaebeaf7040a2fb6acf1d15cab2ad4215010744bafab2a2358
+          image: portfolio/rag@sha256:bbd17d65b098d733998d0375357c0bde5ebfe5a1c94991099730133d6fba3199
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -63,7 +63,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: api
-          image: portfolio/rag@sha256:9672fff042a779aaebeaf7040a2fb6acf1d15cab2ad4215010744bafab2a2358
+          image: portfolio/rag@sha256:bbd17d65b098d733998d0375357c0bde5ebfe5a1c94991099730133d6fba3199
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
