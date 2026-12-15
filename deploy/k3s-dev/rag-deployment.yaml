@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portfolio-rag
+  annotations:
+    platform.netreck.io/source-revision: "475447b5644ad2950668322dc64959ee16cd7189"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: portfolio-rag
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: portfolio-rag
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: index
+          image: portfolio/rag@sha256:9672fff042a779aaebeaf7040a2fb6acf1d15cab2ad4215010744bafab2a2358
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              if [ -n "${OPENAI_API_KEY:-}" ]; then
+                exec python /app/prepare-index.py
+              fi
+              echo 'RAG indexing skipped: portfolio-rag Secret has no OPENAI_API_KEY'
+          envFrom:
+            - secretRef:
+                name: portfolio-rag
+                optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts: &ragMounts
+            - name: index
+              mountPath: /data
+            - name: runtime
+              mountPath: /runtime
+            - name: temporary
+              mountPath: /tmp
+      containers:
+        - name: api
+          image: portfolio/rag@sha256:9672fff042a779aaebeaf7040a2fb6acf1d15cab2ad4215010744bafab2a2358
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: portfolio-rag
+                optional: true
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /openapi.json
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /openapi.json
+              port: http
+          volumeMounts: *ragMounts
+      volumes:
+        - name: index
+          persistentVolumeClaim:
+            claimName: portfolio-rag-index
+        - name: runtime
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: temporary
+          emptyDir:
+            sizeLimit: 128Mi
