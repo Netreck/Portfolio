@@ -36,6 +36,7 @@ spec:
               if [ -n "${OPENAI_API_KEY:-}" ]; then
                 exec python /app/prepare-index.py
               fi
+              mkdir -p /runtime/vector_db
               echo 'RAG indexing skipped: portfolio-rag Secret has no OPENAI_API_KEY'
           envFrom:
             - secretRef:
