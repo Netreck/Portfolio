@@ -3,6 +3,7 @@ kind: Deployment
 metadata:
   name: portfolio-rag
   annotations:
+    secret.reloader.stakater.com/reload: "portfolio-rag"
     platform.netreck.io/source-revision: "475447b5644ad2950668322dc64959ee16cd7189"
 spec:
   replicas: 1

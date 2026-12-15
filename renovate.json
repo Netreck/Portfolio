@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "timezone": "America/Sao_Paulo",
+  "automerge": false,
+  "dependencyDashboard": false,
+  "prConcurrentLimit": 1,
+  "prHourlyLimit": 1,
+  "minimumReleaseAge": "3 days",
+  "enabledManagers": ["npm", "pip_requirements", "dockerfile", "kubernetes"],
+  "kubernetes": {"managerFilePatterns": ["/^ops\\/.*\\.ya?ml$/"]},
+  "ignorePaths": ["deploy/**", "**/node_modules/**", "**/vendor/**"],
+  "packageRules": [
+    {"matchPackageNames": ["*"], "groupName": "Dependências semanais", "separateMajorMinor": false},
+    {"matchPackageNames": ["10.10.20.24:5443/**", "portfolio/**"], "enabled": false}
+  ]
+}
