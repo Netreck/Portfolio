@@ -4,7 +4,7 @@ metadata:
   name: portfolio-rag
   annotations:
     secret.reloader.stakater.com/reload: "portfolio-rag"
-    platform.netreck.io/source-revision: "4859249db82fbf7d6b083daff37a69ea7cd9de3c"
+    platform.netreck.io/source-revision: "96339f53951ae90b03fd1c47fb5f9731b5c15dbb"
 spec:
   replicas: 1
   revisionHistoryLimit: 2
@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: index
-          image: portfolio/rag@sha256:bbd17d65b098d733998d0375357c0bde5ebfe5a1c94991099730133d6fba3199
+          image: portfolio/rag@sha256:b74683b3d1c9a31ebc6f35bf4e5b5ac8971fca0c951b7743d8343cd3b928a07b
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -64,7 +64,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: api
-          image: portfolio/rag@sha256:bbd17d65b098d733998d0375357c0bde5ebfe5a1c94991099730133d6fba3199
+          image: portfolio/rag@sha256:b74683b3d1c9a31ebc6f35bf4e5b5ac8971fca0c951b7743d8343cd3b928a07b
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
