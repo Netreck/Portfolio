@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: portfolio-web
   annotations:
-    platform.netreck.io/source-revision: "96339f53951ae90b03fd1c47fb5f9731b5c15dbb"
+    platform.netreck.io/source-revision: "9a095fe087bba15498cff095b06859af795dee09"
 spec:
   replicas: 1
   revisionHistoryLimit: 2
@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: portfolio/web@sha256:34fff94d5ab43baeded68018612cd3dd210a58bfb9bc1a1558cac54f687b65d9
+          image: portfolio/web@sha256:16be82757b4e31d169c840bc2008a4917811165f55c23d8f2bf78f7d7fa856c8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
