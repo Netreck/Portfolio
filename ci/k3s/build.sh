@@ -7,12 +7,14 @@ umask 077
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 registry=$K3S_REGISTRY
 temp=$(mktemp -d "$RUNNER_TEMP/portfolio-build.XXXXXXXX")
-builder="portfolio-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+[[ "$GITHUB_REF_NAME" == main || "$GITHUB_REF_NAME" == Dev ]]
+[[ "$BUILD_WEB" == true || "$BUILD_RAG" == true ]]
+builder="portfolio-k3s-${GITHUB_REF_NAME,,}"
 export DOCKER_CONFIG="$temp/docker"
 mkdir -p "$DOCKER_CONFIG"
 
 cleanup() {
-    docker buildx rm "$builder" >/dev/null 2>&1 || true
+    docker buildx rm --keep-state "$builder" >/dev/null 2>&1 || true
     chmod -R u+w "$temp"
     find "$temp" -depth -delete
 }
@@ -23,6 +25,10 @@ printf '%s\n' "$OCI_REGISTRY_CA" > "$temp/ca.pem"
 cat > "$temp/buildkitd.toml" <<CONFIG
 [worker.oci]
   max-parallelism = 2
+  gc = true
+  reservedSpace = "512MB"
+  maxUsedSpace = "3GB"
+  minFreeSpace = "4GB"
 [registry."$registry"]
   ca = ["$temp/ca.pem"]
 CONFIG
@@ -35,10 +41,6 @@ json.dump({"auths": {sys.argv[1]: {"auth": credential}}}, sys.stdout)
 unset OCI_REGISTRY_PASSWORD
 
 [[ "$(git -C "$root" rev-parse HEAD)" == "$SOURCE_SHA" ]]
-mkdir "$temp/source"
-git -C "$root" archive "$SOURCE_SHA" web rag requirements.txt | tar -x -C "$temp/source"
-cp "$root/ci/k3s/nginx.conf" "$temp/source/web/nginx.k3s.conf"
-
 docker buildx create --name "$builder" --driver docker-container \
     --driver-opt memory=4g --driver-opt cpu-quota=250000 \
     --buildkitd-config "$temp/buildkitd.toml" >/dev/null
@@ -52,9 +54,17 @@ build_image() {
     printf '%s_digest=%s\n' "$component" "$digest" >> "$GITHUB_OUTPUT"
 }
 
-mkdir -p "$temp/rag-context/rag/data"
-cp "$temp/source/requirements.txt" "$root/ci/k3s/prepare-index.py" "$temp/rag-context/"
-cp -R "$temp/source/rag/app" "$temp/source/rag/tests" "$temp/rag-context/rag/"
-cp -R "$temp/source/rag/data/uploads" "$temp/rag-context/rag/data/"
-build_image rag "$root/ci/k3s/RAG.Containerfile" "$temp/rag-context"
-build_image web "$root/ci/k3s/Containerfile" "$temp/source/web"
+if [[ "$BUILD_WEB" == true ]]; then
+    git -C "$root" archive "$SOURCE_SHA" -- web ':!web/.impeccable' ':!web/README.md' \
+        ':!web/Dockerfile' ':!web/nginx.conf' | tar -x -C "$temp"
+    cp "$root/ci/k3s/nginx.conf" "$temp/web/nginx.k3s.conf"
+    build_image web "$root/ci/k3s/Containerfile" "$temp/web"
+fi
+
+if [[ "$BUILD_RAG" == true ]]; then
+    mkdir "$temp/rag-context"
+    git -C "$root" archive "$SOURCE_SHA" -- requirements.txt rag/app rag/tests rag/data/uploads \
+        | tar -x -C "$temp/rag-context"
+    cp "$root/ci/k3s/prepare-index.py" "$temp/rag-context/"
+    build_image rag "$root/ci/k3s/RAG.Containerfile" "$temp/rag-context"
+fi

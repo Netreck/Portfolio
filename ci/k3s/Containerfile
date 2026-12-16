@@ -1,7 +1,7 @@
 FROM docker.io/library/node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
 ENV VITE_RAG_API_URL=""
 RUN npm test && npm run build

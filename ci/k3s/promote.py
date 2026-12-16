@@ -15,6 +15,11 @@ for component, filename, containers in (
     ("web", "deployment.yaml", 1),
     ("rag", "rag-deployment.yaml", 2),
 ):
+    selected = os.environ[f"BUILD_{component.upper()}"]
+    if selected == "false":
+        continue
+    if selected != "true":
+        raise SystemExit("Invalid component selection")
     digest = os.environ[f"{component.upper()}_DIGEST"]
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise SystemExit(f"Invalid registry digest for {component}")
@@ -30,6 +35,9 @@ for component, filename, containers in (
         if count != expected:
             raise SystemExit(f"{manifest}: expected {expected} matches for {pattern}, found {count}")
     result[manifest] = content
+
+if not result:
+    raise SystemExit("No component selected")
 
 for manifest, content in result.items():
     manifest.write_text(content)

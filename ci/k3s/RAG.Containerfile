@@ -2,7 +2,7 @@ FROM docker.io/library/python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     ANONYMIZED_TELEMETRY=FALSE \
     HOME=/tmp
 
@@ -10,7 +10,7 @@ WORKDIR /app
 RUN groupadd --gid 10001 app && useradd --uid 10001 --gid 10001 app
 
 COPY requirements.txt ./
-RUN pip install --no-compile --prefer-binary -r requirements.txt
+RUN --mount=type=cache,target=/tmp/.cache/pip pip install --no-compile --prefer-binary -r requirements.txt
 
 COPY --chown=10001:10001 rag/app ./rag/app
 COPY --chown=10001:10001 rag/data/uploads ./rag/data/uploads
