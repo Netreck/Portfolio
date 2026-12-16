@@ -2,66 +2,67 @@ name: Portfolio · Release to k3s
 
 on:
   push:
-    branches: [main]
+    branches: [main, Dev]
     paths:
-      - 'rag/**'
-      - 'web/**'
-      - 'ci/k3s/**'
+      - web/**
+      - '!web/.impeccable/**'
+      - '!web/README.md'
+      - '!web/Dockerfile'
+      - '!web/nginx.conf'
+      - rag/app/**
+      - rag/tests/**
+      - rag/data/uploads/**
       - requirements.txt
-      - .github/workflows/ci.yml
+      - ci/k3s/**
       - .github/workflows/k3s-release.yml
   workflow_dispatch:
     inputs:
       rebuild:
-        description: Rebuild the current revision
+        description: Force a rebuild even if inputs are unchanged
         type: boolean
         default: false
+      component:
+        description: Component to force (pending changes are always included)
+        type: choice
+        options: [both, web, rag]
+        default: both
 
 concurrency:
-  group: portfolio-k3s-release
-  queue: max
+  group: portfolio-k3s-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
+env:
+  MANIFEST_DIR: ${{ github.ref_name == 'Dev' && 'deploy/k3s-dev' || 'deploy/k3s' }}
+  APP: ${{ github.ref_name == 'Dev' && 'portfolio-dev' || 'portfolio-preview' }}
+
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Dev'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.revision.outputs.sha }}
-      build: ${{ steps.revision.outputs.build }}
+      web: ${{ steps.revision.outputs.web }}
+      rag: ${{ steps.revision.outputs.rag }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
       - id: revision
         env:
           REBUILD: ${{ inputs.rebuild }}
-        run: |
-          set -euo pipefail
-          sha=$(git log -1 --format=%H -- web rag requirements.txt ci/k3s .github/workflows/ci.yml .github/workflows/k3s-release.yml)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          deployed_web=$(awk -F '"' '/platform.netreck.io\/source-revision:/ {print $2}' deploy/k3s/deployment.yaml)
-          deployed_rag=$(awk -F '"' '/platform.netreck.io\/source-revision:/ {print $2}' deploy/k3s/rag-deployment.yaml)
-          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
-          if [[ "$sha" == "$deployed_web" && "$sha" == "$deployed_rag" && "$REBUILD" != true ]]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "Revision $sha is already configured in GitOps."
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  test:
-    needs: plan
-    if: needs.plan.outputs.build == 'true'
-    uses: ./.github/workflows/ci.yml
+          COMPONENT: ${{ inputs.component }}
+        shell: bash
+        run: python3 ci/k3s/plan.py | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
   build:
-    needs: [plan, test]
+    needs: plan
+    if: needs.plan.outputs.web == 'true' || needs.plan.outputs.rag == 'true'
     runs-on: [self-hosted, Linux, X64, k3s, portfolio]
     environment: k3s-preview
     timeout-minutes: 25
@@ -74,7 +75,10 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - id: build
+        name: Test and publish selected images
         env:
+          BUILD_WEB: ${{ needs.plan.outputs.web }}
+          BUILD_RAG: ${{ needs.plan.outputs.rag }}
           SOURCE_SHA: ${{ needs.plan.outputs.sha }}
           K3S_REGISTRY: ${{ secrets.K3S_REGISTRY }}
           OCI_REGISTRY_CA: ${{ secrets.OCI_REGISTRY_CA }}
@@ -92,36 +96,38 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
-      - name: Record the published digests
-        id: promote
+      - id: promote
+        name: Record selected digests for Argo CD
         env:
           SOURCE_SHA: ${{ needs.plan.outputs.sha }}
-          MANIFEST_DIR: deploy/k3s
+          BUILD_WEB: ${{ needs.plan.outputs.web }}
+          BUILD_RAG: ${{ needs.plan.outputs.rag }}
           WEB_DIGEST: ${{ needs.build.outputs.web_digest }}
           RAG_DIGEST: ${{ needs.build.outputs.rag_digest }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            git fetch origin main
-            git switch --detach origin/main
-            latest=$(git log -1 --format=%H -- web rag requirements.txt ci/k3s .github/workflows/ci.yml .github/workflows/k3s-release.yml)
-            if [[ "$latest" != "$SOURCE_SHA" ]]; then
-              echo "A newer main change is queued for release."
+            git fetch origin "$GITHUB_REF_NAME"
+            git switch --detach "origin/$GITHUB_REF_NAME"
+            current=$(python3 ci/k3s/plan.py --check-current)
+            if [[ "$current" != stale=false ]]; then
+              echo "Newer inputs are queued for release."
               echo "promoted=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             python3 ci/k3s/promote.py
-            if git diff --quiet -- deploy/k3s; then
+            git diff --check
+            if git diff --quiet -- "$MANIFEST_DIR"; then
               echo "promoted=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add deploy/k3s/{deployment,rag-deployment}.yaml
-            git commit -m "Deploy Portfolio main on k3s ${SOURCE_SHA:0:12}"
-            if git push origin HEAD:main; then
+            git add "$MANIFEST_DIR"/{deployment,rag-deployment}.yaml
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Deploy Portfolio $GITHUB_REF_NAME on k3s ${SOURCE_SHA:0:12}"
+            if git push origin "HEAD:$GITHUB_REF_NAME"; then
               echo "promoted=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -130,7 +136,7 @@ jobs:
           exit 1
 
   verify:
-    needs: [build, promote]
+    needs: [plan, build, promote]
     if: needs.promote.outputs.promoted == 'true'
     runs-on: [self-hosted, Linux, X64, k3s, portfolio]
     environment: k3s-preview
@@ -139,15 +145,20 @@ jobs:
       K3S_REGISTRY: ${{ secrets.K3S_REGISTRY }}
       WEB_DIGEST: ${{ needs.build.outputs.web_digest }}
       RAG_DIGEST: ${{ needs.build.outputs.rag_digest }}
+      BUILD_WEB: ${{ needs.plan.outputs.web }}
+      BUILD_RAG: ${{ needs.plan.outputs.rag }}
     steps:
       - name: Verify the Argo CD rollout
         run: |
           set -euo pipefail
-          for component in web rag; do
-            if [[ "$component" == web ]]; then digest="$WEB_DIGEST"; else digest="$RAG_DIGEST"; fi
-            kubectl -n portfolio-preview wait "deployment/portfolio-$component" \
+          verify() {
+            local component="$1" digest="$2"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            kubectl -n "$APP" wait "deployment/portfolio-$component" \
               --for="jsonpath={.spec.template.spec.containers[0].image}=$K3S_REGISTRY/portfolio/$component@$digest" --timeout=8m
-            kubectl -n portfolio-preview rollout status "deployment/portfolio-$component" --timeout=3m
-          done
-          kubectl -n argocd wait application/portfolio-preview --for='jsonpath={.status.sync.status}=Synced' --timeout=75s
-          kubectl -n argocd wait application/portfolio-preview --for='jsonpath={.status.health.status}=Healthy' --timeout=75s
+            kubectl -n "$APP" rollout status "deployment/portfolio-$component" --timeout=3m
+          }
+          if [[ "$BUILD_WEB" == true ]]; then verify web "$WEB_DIGEST"; fi
+          if [[ "$BUILD_RAG" == true ]]; then verify rag "$RAG_DIGEST"; fi
+          kubectl -n argocd wait "application/$APP" --for='jsonpath={.status.sync.status}=Synced' --timeout=75s
+          kubectl -n argocd wait "application/$APP" --for='jsonpath={.status.health.status}=Healthy' --timeout=75s
