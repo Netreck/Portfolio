@@ -1,15 +1,15 @@
 # Core backend dependencies (production-friendly)
-fastapi==0.129.2
-uvicorn==0.41.0
-pydantic-settings==2.13.1
-python-dotenv==1.2.1
-python-multipart==0.0.22
-langchain==1.2.10
-langchain-openai==1.1.10
-langchain-chroma==1.1.0
-langchain-text-splitters==1.1.1
-chromadb==1.5.1
-tiktoken==0.12.0
+fastapi==0.168.5
+uvicorn==0.58.0
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+python-multipart==0.0.37
+langchain==1.7.1
+langchain-openai==1.8.11
+langchain-chroma==1.2.0
+langchain-text-splitters==1.2.0
+chromadb==1.5.9
+tiktoken==0.14.0
 
 # Optional (only if EMBEDDINGS_PROVIDER=sentence_transformers)
 # langchain-huggingface==1.2.0
